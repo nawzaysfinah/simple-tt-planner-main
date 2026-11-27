@@ -1,7 +1,8 @@
-import { DAYS, SLOTS_PER_DAY, LUNCH_OPTIONS, LUNCH_BREAK_ID, IMMUTABLE_SLOT_ID, SAME_MODULE_SAME_DAY_PENALTY, NEW_TEACHING_DAY_PENALTY, CLASS_GAP_PENALTY, FRIDAY_PENALTY, FRIDAY_AFTERNOON_START_SLOT, FRIDAY_DAY_INDEX, DEFAULT_EARLIEST_START_SLOT, LOW_PRIORITY_SPLITTABLE_MODULES, SPLIT_CHUNK_SLOTS } from '../constants';
+import { DAYS, SLOTS_PER_DAY, LUNCH_OPTIONS, LUNCH_BREAK_ID, SAME_MODULE_SAME_DAY_PENALTY, NEW_TEACHING_DAY_PENALTY, CLASS_GAP_PENALTY, FRIDAY_PENALTY, FRIDAY_AFTERNOON_START_SLOT, FRIDAY_DAY_INDEX, DEFAULT_EARLIEST_START_SLOT, LOW_PRIORITY_SPLITTABLE_MODULES, SPLIT_CHUNK_SLOTS } from '../constants';
 import { getSlotLabel } from '../utils/timeUtils';
 import { seededRandom, shuffleArray } from '../utils/randomUtils';
 import { getModuleFromTask } from './assignmentHelper';
+import { resolveImmutableSlot } from './immutableHelper';
 
 /**
  * Check if a time slot range is available
@@ -173,40 +174,21 @@ export const applyLunchBreaks = (classTrackers, personTrackers, timetables, task
  * @param {Function} logger - Logging function
  */
 export const applyImmutableSlots = (immutableSlots, classTrackers, timetables, logger) => {
+    const classNames = Object.keys(classTrackers);
+
     immutableSlots.forEach(immutable => {
-        const immutableId = immutable.id || immutable.ID || IMMUTABLE_SLOT_ID;
-        const className = immutable.class || immutable.Class;
-        const dayName = immutable.day || immutable.Day;
-        const slotNum = immutable.slot || immutable.Slot;
-        const duration = immutable.duration || immutable.Duration || 1;
-
-        if (!className || !dayName || slotNum === undefined) {
-            logger(`Invalid immutable slot entry: ${JSON.stringify(immutable)} `, 'error');
+        const resolved = resolveImmutableSlot(immutable, classNames);
+        if (resolved.error) {
+            logger(resolved.error, 'error');
             return;
         }
 
-        const dayIndex = DAYS.findIndex(d => d.toLowerCase() === dayName.toLowerCase());
-        if (dayIndex === -1) {
-            logger(`Invalid day in immutable slots: ${dayName} `, 'error');
-            return;
-        }
-
-        if (slotNum < 0 || slotNum >= SLOTS_PER_DAY) {
-            logger(`Invalid slot number in immutable slots: ${slotNum} `, 'error');
-            return;
-        }
-
-        if (classTrackers[className]) {
-            for (let i = 0; i < duration; i++) {
-                if (slotNum + i < SLOTS_PER_DAY) {
-                    classTrackers[className][dayIndex][slotNum + i] = immutableId;
-                    timetables[className][dayIndex][slotNum + i] = immutableId;
-                }
-            }
-            logger(`Applied immutable slot: ${className}, ${dayName}, slot ${slotNum + 1}, duration ${duration} `);
-        } else {
-            logger(`Class not found for immutable slot: ${className} `, 'error');
-        }
+        const { id, className, dayIndex, dayName, slots, slotNum, duration } = resolved;
+        slots.forEach(slot => {
+            classTrackers[className][dayIndex][slot] = id;
+            timetables[className][dayIndex][slot] = id;
+        });
+        logger(`Applied immutable slot: ${className}, ${dayName}, slot ${slotNum + 1}, duration ${duration} `);
     });
 };
 

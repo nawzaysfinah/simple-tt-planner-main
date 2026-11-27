@@ -16,6 +16,7 @@ import StaffWorkload from './components/StaffWorkload';
 
 // Utilities
 import { getAssignmentDetails } from './services/assignmentHelper';
+import { overlayImmutableSlots, resolveImmutableSlot, getClassCode } from './services/immutableHelper';
 import { getCellColor } from './utils/colorUtils';
 import { getSlotLabel } from './utils/timeUtils';
 
@@ -51,6 +52,16 @@ const App = () => {
   useEffect(() => {
     setEnabledAssignmentIds(new Set(assignments.map(a => a.id ?? a.ID)));
   }, [assignments]);
+
+  // Warn as soon as data is loaded if an immutable slot can't be matched to a class
+  useEffect(() => {
+    if (!classes.length) return;
+    const classNames = classes.map(c => c.Name || c.name);
+    immutableSlots.forEach(immutable => {
+      const { error } = resolveImmutableSlot(immutable, classNames);
+      if (error) addLog(error, 'error');
+    });
+  }, [classes, immutableSlots, addLog]);
 
   const handleToggleAssignment = useCallback((id) => {
     setEnabledAssignmentIds(prev => {
@@ -224,13 +235,35 @@ const App = () => {
 
         // Restore Scheduler State
         if (json.scheduler) {
-          setTimetables(json.scheduler.timetables || null);
-          setSuccessfulAttempt(json.scheduler.successfulAttempt); // can be null
-          setAllScheduled(json.scheduler.allScheduled || false);
+          // Saved timetables may predate (or have missed) the immutable slots, so
+          // apply them on load and move any clashing session to Unassigned Tasks.
+          const { timetables: loadedTimetables, displacedIds, errors } = overlayImmutableSlots(
+            json.scheduler.timetables || {},
+            json.data?.immutableSlots || []
+          );
+          const hasTimetables = Object.keys(loadedTimetables).length > 0;
+          const hasClashes = displacedIds.length > 0;
+
+          setTimetables(loadedTimetables);
+          setSuccessfulAttempt(hasClashes ? null : json.scheduler.successfulAttempt); // can be null
+          setAllScheduled(!hasClashes && (json.scheduler.allScheduled || false));
           setMaxRetries(json.scheduler.maxRetries || 5);
           setRandomSeed(json.scheduler.randomSeed || null);
-          setUnassignedTasks(json.scheduler.unassignedTasks || []);
-          setLockedAssignmentIds(new Set(json.scheduler.lockedAssignmentIds || []));
+          setUnassignedTasks([...new Set([...(json.scheduler.unassignedTasks || []), ...displacedIds])]);
+          setLockedAssignmentIds(new Set(
+            (json.scheduler.lockedAssignmentIds || []).filter(id => !displacedIds.includes(id))
+          ));
+
+          if (hasTimetables) {
+            errors.forEach(error => addLog(error, 'error'));
+            if (hasClashes) {
+              const names = displacedIds.map(id => {
+                const assignment = (json.data?.assignments || []).find(item => (item.id || item.ID) === id);
+                return assignment ? `${assignment.Task} (${getClassCode(assignment.Class)})` : `#${id}`;
+              });
+              addLog(`Moved ${names.length} session(s) clashing with immutable slots to Unassigned Tasks: ${names.join(', ')}`, 'warning');
+            }
+          }
         }
 
         addLog(`State loaded from ${file.name}`, 'success');
@@ -254,7 +287,7 @@ const App = () => {
           </h1>
           <div className="flex flex-col items-end text-right">
             <span className="text-sm font-semibold text-gray-700">Syazwan Hanif</span>
-            <span className="text-xs text-gray-500">Updated 25 Aug 2026</span>
+            <span className="text-xs text-gray-500">Updated 27 Nov 2026</span>
           </div>
         </div>
 
