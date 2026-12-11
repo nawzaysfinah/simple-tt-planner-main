@@ -287,7 +287,7 @@ const App = () => {
           </h1>
           <div className="flex flex-col items-end text-right">
             <span className="text-sm font-semibold text-gray-700">Syazwan Hanif</span>
-            <span className="text-xs text-gray-500">Updated 27 Nov 2026</span>
+            <span className="text-xs text-gray-500">Updated 11 Dec 2026</span>
           </div>
         </div>
 

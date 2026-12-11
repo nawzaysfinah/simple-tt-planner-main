@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx-js-style';
+import { getAssistants } from '../services/assignmentHelper';
 
 /**
  * Client-side port of extract_timetable.py: reads the same raw planning
@@ -162,9 +163,11 @@ export const extractTimetableFromWorkbook = (arrayBuffer) => {
         const className = cellToStr(row[COL_CLASS]);
         const venue = cellToStr(row[COL_VENUE]);
         const mainLec = cellToStr(row[COL_MAIN]);
-        const assistLec = cellToStr(row[COL_ASSIST]);
+        // The Assist cell may list several people, e.g. "Max CHUA, Preethi Jebaraj"
+        const assistants = getAssistants(row[COL_ASSIST]);
+        const assistLec = assistants.join(', ');
 
-        [mainLec, assistLec].forEach((name) => {
+        [mainLec, ...assistants].forEach((name) => {
             if (name && !seenPersons.includes(name)) seenPersons.push(name);
         });
         if (className && !seenClasses.includes(className)) seenClasses.push(className);

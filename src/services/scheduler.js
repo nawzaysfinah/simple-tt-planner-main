@@ -1,7 +1,7 @@
 import { DAYS, SLOTS_PER_DAY, LUNCH_OPTIONS, LUNCH_BREAK_ID, SAME_MODULE_SAME_DAY_PENALTY, NEW_TEACHING_DAY_PENALTY, CLASS_GAP_PENALTY, FRIDAY_PENALTY, FRIDAY_AFTERNOON_START_SLOT, FRIDAY_DAY_INDEX, DEFAULT_EARLIEST_START_SLOT, LOW_PRIORITY_SPLITTABLE_MODULES, SPLIT_CHUNK_SLOTS } from '../constants';
 import { getSlotLabel } from '../utils/timeUtils';
 import { seededRandom, shuffleArray } from '../utils/randomUtils';
-import { getModuleFromTask } from './assignmentHelper';
+import { getModuleFromTask, getAssistants } from './assignmentHelper';
 import { resolveImmutableSlot } from './immutableHelper';
 
 /**
@@ -78,11 +78,12 @@ export const initializeTrackers = (classes, persons, assignments, logger) => {
             logger(`Initialized person from assignments: ${mainPerson} `);
         }
 
-        if (assistPerson && !personNames.has(assistPerson)) {
-            personNames.add(assistPerson);
-            personTrackers[assistPerson] = Array(5).fill(null).map(() => Array(SLOTS_PER_DAY).fill(0));
-            logger(`Initialized person from assignments: ${assistPerson} `);
-        }
+        getAssistants(assistPerson).forEach(name => {
+            if (personNames.has(name)) return;
+            personNames.add(name);
+            personTrackers[name] = Array(5).fill(null).map(() => Array(SLOTS_PER_DAY).fill(0));
+            logger(`Initialized person from assignments: ${name} `);
+        });
     });
 
     return { classTrackers, personTrackers, classNames, personNames };
@@ -256,9 +257,9 @@ export const attemptSchedule = (assignments, tasks, classes, persons, immutableS
             if (personTrackers[mainPerson]) {
                 personTrackers[mainPerson][day][slot] = assignmentId;
             }
-            if (assistPerson && personTrackers[assistPerson]) {
-                personTrackers[assistPerson][day][slot] = assignmentId;
-            }
+            getAssistants(assistPerson).forEach(name => {
+                if (personTrackers[name]) personTrackers[name][day][slot] = assignmentId;
+            });
             // Count this locked slot towards the Main lecturer's clustering/no-repeat preference
             recordMainPlacement(mainPerson, day, taskName);
         }
@@ -322,7 +323,7 @@ export const attemptSchedule = (assignments, tasks, classes, persons, immutableS
             for (let slot = startSlot; slot <= dayMaxSlots - duration; slot++) {
                 const classAvailable = checkAvailability(classTrackers[className], day, slot, duration);
                 const mainAvailable = checkAvailability(personTrackers[mainPerson], day, slot, duration);
-                const assistAvailable = assistPerson ? checkAvailability(personTrackers[assistPerson], day, slot, duration) : true;
+                const assistAvailable = getAssistants(assistPerson).every(name => checkAvailability(personTrackers[name], day, slot, duration));
 
                 if (classAvailable && mainAvailable && assistAvailable) {
                     candidates.push({ day, slot });
@@ -384,9 +385,9 @@ export const attemptSchedule = (assignments, tasks, classes, persons, immutableS
             newTimetables[className][day][slot + i] = assignmentId;
             classTrackers[className][day][slot + i] = assignmentId;
             personTrackers[mainPerson][day][slot + i] = assignmentId;
-            if (assistPerson) {
-                personTrackers[assistPerson][day][slot + i] = assignmentId;
-            }
+            getAssistants(assistPerson).forEach(name => {
+                personTrackers[name][day][slot + i] = assignmentId;
+            });
         }
         recordMainPlacement(mainPerson, day, taskName);
     };
@@ -396,9 +397,9 @@ export const attemptSchedule = (assignments, tasks, classes, persons, immutableS
             newTimetables[className][day][slot + i] = 0;
             classTrackers[className][day][slot + i] = 0;
             personTrackers[mainPerson][day][slot + i] = 0;
-            if (assistPerson) {
-                personTrackers[assistPerson][day][slot + i] = 0;
-            }
+            getAssistants(assistPerson).forEach(name => {
+                personTrackers[name][day][slot + i] = 0;
+            });
         }
         // mainTeachingDays/mainModulesByDay entries are intentionally left in place on
         // rollback - they're monotonic "has this person ever taught X on day Y" markers
@@ -452,8 +453,9 @@ export const attemptSchedule = (assignments, tasks, classes, persons, immutableS
             continue;
         }
 
-        if (assistPerson && !personTrackers[assistPerson]) {
-            logger(`  Assist person ${assistPerson} not found`, 'error');
+        const missingAssistant = getAssistants(assistPerson).find(name => !personTrackers[name]);
+        if (missingAssistant) {
+            logger(`  Assist person ${missingAssistant} not found`, 'error');
             failed++;
             continue;
         }

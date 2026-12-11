@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import TimetableGrid from './TimetableGrid';
 import UnassignedTasks from './UnassignedTasks';
+import { getAssistants } from '../services/assignmentHelper';
 import { DAYS, SLOTS_PER_DAY, LUNCH_BREAK_ID, LUNCH_OPTIONS, IMMUTABLE_SLOT_ID } from '../constants';
+
+/** Timetable keys for every assistant on a session */
+const assistantTables = (Assist) => getAssistants(Assist).map(name => `person-${name}`);
 
 /**
  * Timetable viewer with resource selector
@@ -129,7 +133,6 @@ const TimetableViewer = ({
 
         const { Main, Assist } = details;
         const mainResource = `person-${Main}`;
-        const assistResource = Assist ? `person-${Assist}` : null;
 
         // Create deep copy for new state
         const newTimetables = JSON.parse(JSON.stringify(editTimetables));
@@ -144,10 +147,10 @@ const TimetableViewer = ({
             }
         };
 
-        // Move in all 3 affected tables
+        // Move in all affected tables
         moveInTable(selectedResource); // Current class
         moveInTable(mainResource);
-        if (assistResource) moveInTable(assistResource);
+        assistantTables(Assist).forEach(moveInTable);
 
         // Push to history
         pushHistory();
@@ -216,8 +219,7 @@ const TimetableViewer = ({
         const newTimetables = JSON.parse(JSON.stringify(editTimetables));
 
         // Remove from all relevant timetables (class and person)
-        const tablesToClear = [className, `person-${Main}`];
-        if (Assist) tablesToClear.push(`person-${Assist}`);
+        const tablesToClear = [className, `person-${Main}`, ...assistantTables(Assist)];
         for (const tableName of tablesToClear) {
             if (newTimetables[tableName]) {
                 for (let d = 0; d < DAYS.length; d++) {
@@ -248,8 +250,7 @@ const TimetableViewer = ({
         const { Main, Assist, Class: className } = details;
         const newTimetables = JSON.parse(JSON.stringify(editTimetables));
 
-        const tablesToClear = [className, `person-${Main}`];
-        if (Assist) tablesToClear.push(`person-${Assist}`);
+        const tablesToClear = [className, `person-${Main}`, ...assistantTables(Assist)];
         for (const tableName of tablesToClear) {
             if (newTimetables[tableName]) {
                 for (let d = 0; d < DAYS.length; d++) {
@@ -297,9 +298,9 @@ const TimetableViewer = ({
 
         const classTimetable = editTimetables[className];
         const mainTimetable = editTimetables[`person-${Main}`];
-        const assistTimetable = Assist ? editTimetables[`person-${Assist}`] : null;
+        const assistTimetables = assistantTables(Assist).map(table => editTimetables[table]);
 
-        if (!classTimetable || !mainTimetable || (Assist && !assistTimetable)) {
+        if (!classTimetable || !mainTimetable || assistTimetables.some(table => !table)) {
             setHighlightedSlots([]);
             return;
         }
@@ -311,11 +312,11 @@ const TimetableViewer = ({
                 for (let i = 0; i < duration; i++) {
                     const cSlot = classTimetable[d][s + i];
                     const mSlot = mainTimetable[d][s + i];
-                    const aSlot = assistTimetable ? assistTimetable[d][s + i] : 0;
-                    
+                    const assistantBusy = assistTimetables.some(table => table[d][s + i] !== 0 && table[d][s + i] !== LUNCH_BREAK_ID);
+
                     if (cSlot !== 0 ||
                         (mSlot !== 0 && mSlot !== LUNCH_BREAK_ID) ||
-                        (aSlot !== 0 && aSlot !== LUNCH_BREAK_ID)) {
+                        assistantBusy) {
                         allFree = false;
                         break;
                     }
@@ -352,8 +353,7 @@ const TimetableViewer = ({
         const newTimetables = JSON.parse(JSON.stringify(editTimetables));
 
         // Place in class and person timetables
-        const tablesToFill = [className, `person-${Main}`];
-        if (Assist) tablesToFill.push(`person-${Assist}`);
+        const tablesToFill = [className, `person-${Main}`, ...assistantTables(Assist)];
         for (const tableName of tablesToFill) {
             if (newTimetables[tableName]) {
                 for (let i = 0; i < duration; i++) {
@@ -473,32 +473,32 @@ const TimetableViewer = ({
 
             const { Main, Assist } = details;
             const mainResource = `person-${Main}`;
-            const assistResource = Assist ? `person-${Assist}` : null;
+            const assistResources = assistantTables(Assist);
 
-            console.log('Selection:', { details, mainResource, assistResource });
+            console.log('Selection:', { details, mainResource, assistResources });
 
             const classTimetable = currentTimetables[selectedResource];
             const mainTimetable = currentTimetables[mainResource];
-            const assistTimetable = assistResource ? currentTimetables[assistResource] : null;
+            const assistTimetables = assistResources.map(table => currentTimetables[table]);
 
-            if (!classTimetable || !mainTimetable || (assistResource && !assistTimetable)) {
-                console.warn('Missing timetable for one of the parties:', { selectedResource, mainResource, assistResource });
+            if (!classTimetable || !mainTimetable || assistTimetables.some(table => !table)) {
+                console.warn('Missing timetable for one of the parties:', { selectedResource, mainResource, assistResources });
                 setHighlightedSlots([]);
                 return;
             }
 
             const newHighlightedSlots = [];
 
-            // Find slots that are empty (0) for all three parties
+            // Find slots that are empty (0) for the class and everyone teaching
             for (let d = 0; d < DAYS.length; d++) {
                 for (let s = 0; s < SLOTS_PER_DAY; s++) {
                     const classSlot = classTimetable[d][s];
                     const mainSlot = mainTimetable[d][s];
-                    const assistSlot = assistTimetable ? assistTimetable[d][s] : 0;
+                    const assistantsFree = assistTimetables.every(table => table[d][s] === 0 || table[d][s] === LUNCH_BREAK_ID);
 
-                    if (classSlot === 0 && 
-                       (mainSlot === 0 || mainSlot === LUNCH_BREAK_ID) && 
-                       (assistSlot === 0 || assistSlot === LUNCH_BREAK_ID)) {
+                    if (classSlot === 0 &&
+                       (mainSlot === 0 || mainSlot === LUNCH_BREAK_ID) &&
+                       assistantsFree) {
                         newHighlightedSlots.push({ day: d, slot: s });
                     }
                 }
