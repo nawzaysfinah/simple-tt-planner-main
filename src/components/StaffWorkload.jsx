@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { getAssistants } from '../services/assignmentHelper';
 
 /**
  * Staff Workload table – shown below the timetable.
@@ -25,7 +26,7 @@ const StaffWorkload = ({ assignments, persons, tasks }) => {
             const name = person.Name || person.name;
 
             const mainTasks = assignments.filter(a => (a.Main || a.main) === name);
-            const assistTasks = assignments.filter(a => (a.Assist || a.assist) === name);
+            const assistTasks = assignments.filter(a => getAssistants(a.Assist || a.assist).includes(name));
 
             const mainTaskNames = mainTasks.map(a => a.Task || a.task);
             const assistTaskNames = assistTasks.map(a => a.Task || a.task);

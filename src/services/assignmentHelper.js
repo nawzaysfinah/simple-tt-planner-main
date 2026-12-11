@@ -1,6 +1,15 @@
 import { LUNCH_BREAK_ID, IMMUTABLE_SLOT_ID } from '../constants';
 
 /**
+ * A session can have more than one assistant, written in the one Assist field
+ * as e.g. "Max CHUA, Preethi Jebaraj" (commas, "+", "&" or line breaks).
+ * @param {string} value - Assist field
+ * @returns {Array<string>} Assistant names
+ */
+export const getAssistants = (value) =>
+    String(value ?? '').split(/[,+&\r\n]+/).map(name => name.trim()).filter(Boolean);
+
+/**
  * Get assignment details with role information
  * @param {number} assignmentId - Assignment ID
  * @param {Array} assignments - List of all assignments
@@ -35,7 +44,7 @@ export const getAssignmentDetails = (assignmentId, assignments, immutableSlots =
     const details = {
         Task: assignment.Task || assignment.task,
         Main: assignment.Main || assignment.main,
-        Assist: assignment.Assist || assignment.assist,
+        Assist: getAssistants(assignment.Assist || assignment.assist).join(', '),
         Class: className,
         Venue: venue
     };
@@ -44,7 +53,7 @@ export const getAssignmentDetails = (assignmentId, assignments, immutableSlots =
     if (personView) {
         if (details.Main === personView) {
             details.Role = 'Main';
-        } else if (details.Assist === personView) {
+        } else if (getAssistants(details.Assist).includes(personView)) {
             details.Role = 'Assist';
         }
     }
